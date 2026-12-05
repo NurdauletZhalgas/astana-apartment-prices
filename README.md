@@ -1,6 +1,6 @@
 # What should an apartment in Astana cost?
 
-**[Русская версия](README.ru.md)**
+**[Live demo](https://astana-apartment-prices-cm8dj2qejsfmx6dp85uiu4.streamlit.app)** · **[Русская версия](README.ru.md)**
 
 A model that estimates the "fair" asking price of an apartment in Astana, Kazakhstan, from its parameters and location, gives an honest price range, explains each estimate, and flags listings priced far above or below it.
 
