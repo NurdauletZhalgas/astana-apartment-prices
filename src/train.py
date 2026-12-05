@@ -86,6 +86,20 @@ def scores(price, pred):
             "R²": r2_score(price, pred)}
 
 
+def bootstrap(price, preds, n=2000):
+    """95% доверительные интервалы метрик на тесте: тест маленький, одна цифра обманчива.
+    Одни и те же выборки для всех моделей, чтобы их можно было сравнивать."""
+    price = np.asarray(price)
+    idx = np.random.default_rng(SEED).integers(0, len(price), (n, len(price)))
+    rows = {}
+    for name, pred in preds.items():
+        pred = np.asarray(pred)
+        draws = pd.DataFrame([scores(price[i], pred[i]) for i in idx])
+        lo, hi = draws.quantile(0.025), draws.quantile(0.975)
+        rows[name] = {f"{k}, 95% ДИ": f"{lo[k]:.2f}–{hi[k]:.2f}" for k in draws}
+    return pd.DataFrame(rows).T, idx
+
+
 def kfold(d):
     return list(KFold(5, shuffle=True, random_state=SEED).split(d))
 
@@ -154,15 +168,21 @@ def main():
     y = np.log(train.m2)
     model = pipeline(make(best, **params[best])).fit(train[NUM + CAT], y)
     test_pred = np.exp(model.predict(test[NUM + CAT])) * test.area
-    test_rows = {"База: район × площадь": scores(
-        test.price, test.district.map(train.groupby("district").m2.median()) * test.area)}
+    test_preds = {names[0]: test.district.map(train.groupby("district").m2.median()) * test.area}
     for n in names[1:]:
         m = pipeline(make(n, **params[n])).fit(train[NUM + CAT], y)
-        test_rows[n] = scores(test.price, np.exp(m.predict(test[NUM + CAT])) * test.area)
-    test_table = pd.DataFrame(test_rows).T
+        test_preds[n] = np.exp(m.predict(test[NUM + CAT])) * test.area
+    test_table = pd.DataFrame({n: scores(test.price, p) for n, p in test_preds.items()}).T
+    test_ci, idx = bootstrap(test.price, test_preds)
+    # насколько лучшая модель лучше базового уровня, на тех же бутстрэп-выборках
+    price, base, top = test.price.values, test_preds[names[0]].values, test_preds[best].values
+    gain = [mean_absolute_error(price[i], base[i]) - mean_absolute_error(price[i], top[i]) for i in idx]
+    gain_ci = [float(np.quantile(gain, q)) / 1e6 for q in (0.025, 0.975)]
     cover80 = np.mean((test.price >= test_pred * np.exp(lo80)) & (test.price <= test_pred * np.exp(hi80)))
     cover90 = np.mean((test.price >= test_pred * np.exp(lo90)) & (test.price <= test_pred * np.exp(hi90)))
     print(f"\n== отложенный тест ({len(test)} квартир)\n{test_table.round(3).to_string()}")
+    print(f"95% доверительные интервалы (бутстрэп, 2000 выборок):\n{test_ci.to_string()}")
+    print(f"{best} точнее базы: MAE меньше на {gain_ci[0]:.2f}–{gain_ci[1]:.2f} млн ₸ (95% ДИ)")
     print(f"интервал 80%: {np.exp(lo80) - 1:+.0%}..{np.exp(hi80) - 1:+.0%}, покрытие на тесте {cover80:.0%}")
     print(f"интервал 90%: {np.exp(lo90) - 1:+.0%}..{np.exp(hi90) - 1:+.0%}, покрытие на тесте {cover90:.0%}")
 
@@ -210,12 +230,12 @@ def main():
 
     # 9. сохранить метрики и итоговую модель (обучена на всех данных)
     for name, t in {"cv_random": tables["random"], "cv_group": tables["group"],
-                    "test": test_table, "ablation": ablation, "test_segments": by_seg}.items():
+                    "test": test_table, "test_ci": test_ci, "ablation": ablation, "test_segments": by_seg}.items():
         t.round(3).to_csv(REPORTS / f"metrics_{name}.csv", encoding="utf-8-sig")
     summary = {"rows": len(full), "train": len(train), "test": len(test), "odd_deals_removed": int(odd),
                "best": best, "params": params[best], "interval80": [float(np.exp(lo80)), float(np.exp(hi80))],
                "interval90": [float(np.exp(lo90)), float(np.exp(hi90))],
-               "coverage80": float(cover80), "coverage90": float(cover90),
+               "mae_gain_vs_baseline_ci": gain_ci, "coverage80": float(cover80), "coverage90": float(cover90),
                "deviation_share": share, "geo_level": full.level.value_counts().to_dict()}
     (REPORTS / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
 

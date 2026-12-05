@@ -1,5 +1,7 @@
 # What should an apartment in Astana cost?
 
+[![tests](https://github.com/NurdauletZhalgas/astana-apartment-prices/actions/workflows/tests.yml/badge.svg)](https://github.com/NurdauletZhalgas/astana-apartment-prices/actions/workflows/tests.yml)
+
 **[Live demo](https://astana-apartment-prices-cm8dj2qejsfmx6dp85uiu4.streamlit.app)** · **[Русская версия](README.ru.md)**
 
 A model that estimates the "fair" asking price of an apartment in Astana, Kazakhstan, from its parameters and location, gives an honest price range, explains each estimate, and flags listings priced far above or below it.
@@ -19,6 +21,7 @@ Tested once on 113 apartments the model never saw during training or tuning:
 | Random Forest | 6.52 | 11.1% | 0.84 |
 | **XGBoost** | **6.01** | **10.5%** | **0.85** |
 
+- **How sure are these numbers?** 113 apartments is a small test, so I bootstrapped it (2,000 resamples). XGBoost: MAE 4.65–7.73 M ₸, R² 0.73–0.90 (95% CI). Its gain over the baseline is real: MAE lower by 0.84–3.30 M ₸ on the same resamples. The gap between XGBoost and Random Forest is within the noise (`reports/metrics_test_ci.csv`).
 - **Price range you can trust.** The 80% interval (−18% … +22% around the estimate) covered 81% of test prices, the 90% interval covered 95%.
 - **Location is a top-3 driver.** Geocoding addresses cut the error by 6% (R² 0.82 → 0.86 in cross-validation).
 - **New complexes.** When whole residential complexes are held out (`GroupKFold`), XGBoost still reaches R² 0.83, so the model doesn't just memorise complexes.
