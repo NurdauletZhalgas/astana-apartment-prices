@@ -1,0 +1,68 @@
+"""Быстрые проверки: разбор карточки, признаки, итоговая модель. Запуск: pytest -q"""
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+from bs4 import BeautifulSoup
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from features import CAT, CENTER, NUM, add_basic, km  # noqa: E402
+from parse import parse_card  # noqa: E402
+
+CARD = """
+<div class="a-card" data-id="123">
+  <a class="a-card__title">2-комнатная квартира · 64.5 м² · 7/12 этаж</a>
+  <div class="a-card__subtitle">Есильский р-н, Кабанбай батыра 40</div>
+  <div class="a-card__price">31 500 000 ₸</div>
+  <div class="a-card__text-preview">жил. комплекс Highvill, монолитный дом, 2019 г.п.,
+    состояние: свежий ремонт, потолки 3м., санузел раздельный, меблирована частично, Вид на набережную</div>
+</div>"""
+
+
+def test_parse_card():
+    row = parse_card(BeautifulSoup(CARD, "html.parser").div)
+    assert row["price"] == "31500000"
+    assert (row["rooms"], row["area"], row["floor"], row["floors_total"]) == ("2", "64.5", "7", "12")
+    assert row["district"] == "Есильский р-н" and row["address"] == "Кабанбай батыра 40"
+    assert row["complex"] == "Highvill" and row["year"] == "2019" and row["ceiling"] == "3"
+    assert row["house_type"] == "монолитный"
+
+
+def test_price_from_is_skipped():
+    html = CARD.replace("31 500 000 ₸", "от 25 000 000 ₸")
+    assert parse_card(BeautifulSoup(html, "html.parser").div)["price"] == ""
+
+
+def test_distance():
+    assert km(*CENTER, *CENTER) == pytest.approx(0)
+    # 0.1° широты около 11.1 км
+    assert km(CENTER[0], CENTER[1], CENTER[0] + 0.1, CENTER[1]) == pytest.approx(11.12, abs=0.05)
+
+
+def test_add_basic():
+    d = add_basic(pd.DataFrame([{"area": 50, "rooms": 2, "floor": 9, "floors_total": 9, "year": 2020,
+                                 "ceiling": 27, "lat": CENTER[0], "lon": CENTER[1], "view": 0, "urgent": 0,
+                                 "district": "Нура", "house_type": None, "complex": None, "condition": None,
+                                 "furniture": None, "bathroom": None}]))
+    assert d.last_floor.iat[0] == 1 and d.first_floor.iat[0] == 0
+    assert np.isnan(d.ceiling.iat[0])  # 27 м — опечатка, а не потолок
+    assert d.complex.iat[0] == "не указано"
+
+
+@pytest.mark.skipif(not (ROOT / "models" / "model.joblib").exists(), reason="нет обученной модели")
+def test_model_is_sane():
+    import joblib
+    b = joblib.load(ROOT / "models" / "model.joblib")
+    base = {"rooms": 2, "floor": 5, "floors_total": 12, "year": 2020, "ceiling": 3.0, "view": 0, "urgent": 0,
+            "district": "Есильский", "house_type": "монолитный", "complex": "не указано",
+            "condition": "свежий ремонт", "furniture": "не указано", "bathroom": "не указано"}
+    rows = [{**base, "area": a, "lat": CENTER[0], "lon": CENTER[1]} for a in (40, 60, 90)]
+    X = add_basic(pd.DataFrame(rows))[NUM + CAT]
+    per_m2 = np.exp(b["model"].predict(X))
+    assert ((per_m2 > 200_000) & (per_m2 < 2_000_000)).all()
+    assert (per_m2 * X.area).is_monotonic_increasing  # больше площадь — дороже квартира
+    lo, hi = b["interval80"]
+    assert lo < 1 < hi

@@ -8,7 +8,7 @@ from bs4 import BeautifulSoup
 DATA = Path(__file__).resolve().parents[1] / "data"
 FIELDS = ["id", "price", "rooms", "area", "floor", "floors_total", "district",
           "address", "complex", "house_type", "year", "condition", "ceiling",
-          "bathroom", "furniture", "seller", "date"]
+          "bathroom", "furniture", "seller", "date", "text"]
 
 
 def clean(node):
@@ -46,6 +46,8 @@ def parse_card(card):
         "furniture": grab(r"(меблирована полностью|меблирована частично|без мебели)", preview),
         "seller": clean(card.select_one(".a-card__owner")),
         "date": clean(stats[1]) if len(stats) > 1 else "",
+        # начало описания: нужно, чтобы найти рассрочку, доли, черновую отделку
+        "text": preview,
     }
 
 

@@ -1,6 +1,8 @@
+# сырые страницы Krisha, полная таблица и кэш геокодинга не публикуются
 data/
 __pycache__/
-models/
+.pytest_cache/
 .claude/
 CLAUDE.md
 ЖУРНАЛ.md
+review/

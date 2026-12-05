@@ -1,73 +1,102 @@
-# Сколько должна стоить квартира в Астане?
+# What should an apartment in Astana cost?
 
-Модель оценивает «справедливую» цену квартиры по её параметрам и показывает объявления, цена которых сильно выше или ниже оценки.
+**[Русская версия](README.ru.md)**
 
-## Результат
+A model that estimates the "fair" asking price of an apartment in Astana, Kazakhstan, from its parameters and location, gives an honest price range, explains each estimate, and flags listings priced far above or below it.
 
-На 567 объявлениях Random Forest объясняет 84% разброса цен (R² 0.84). Средняя ошибка 6.3 млн ₸, медианная 11%. Простая оценка «медиана за м² в районе × площадь» даёт 8.5 млн ₸ и R² 0.70.
+![Demo](reports/demo.jpg)
 
-| Модель | MAE, млн ₸ | Медианная ошибка | R² | MAE на новых ЖК, млн ₸ |
-|---|---|---|---|---|
-| База: район × площадь | 8.54 | 14.7% | 0.70 | 8.49 |
-| Ridge | 7.15 | 11.9% | 0.76 | 7.23 |
-| Random Forest | 6.34 | 11.0% | 0.84 | 6.47 |
-| XGBoost | 6.47 | 10.5% | 0.83 | 6.27 |
+## Results
 
-Random Forest и XGBoost практически равны. Для демо взят Random Forest: у него меньше средняя ошибка при случайном разбиении.
+Tested once on 113 apartments the model never saw during training or tuning:
 
-## Данные
+| Model | MAE, M ₸ | Median error | R² |
+|---|---|---|---|
+| Baseline: district median per m² × area | 8.03 | 12.6% | 0.73 |
+| Ridge | 6.76 | 9.5% | 0.75 |
+| Random Forest | 6.52 | 11.1% | 0.84 |
+| **XGBoost** | **6.01** | **10.5%** | **0.85** |
 
-- Страницы списка объявлений о продаже квартир на Krisha.kz, декабрь 2026. Сайт защищён от автоматического сбора, поэтому страницы сохранены вручную из браузера, а таблицу из них собирает `src/parse.py`.
-- 699 уникальных объявлений, у 571 есть точная цена (цены вида «от …» исключены), в анализе 567 с указанным районом.
-- Страницы сохранялись по всем шести районам, чтобы в каждом набралось достаточно объявлений.
-- Полные данные не публикуются. В `sample/listings_sample.csv` лежит выборка из 100 строк без идентификаторов, адресов и продавцов.
+- **Price range you can trust.** The 80% interval (−18% … +22% around the estimate) covered 81% of test prices, the 90% interval covered 95%.
+- **Location is a top-3 driver.** Geocoding addresses cut the error by 6% (R² 0.82 → 0.86 in cross-validation).
+- **New complexes.** When whole residential complexes are held out (`GroupKFold`), XGBoost still reaches R² 0.83, so the model doesn't just memorise complexes.
 
-## Метод
+## What drives the price
 
-- Целевая переменная: логарифм цены за м². Метрики посчитаны по полной цене квартиры.
-- Признаки: площадь, комнаты, этаж, этажность, год постройки, высота потолков, первый и последний этаж, район, тип дома, жилой комплекс, состояние, мебель, санузел.
-- Проверка: 5-кратная кросс-валидация, каждую квартиру оценивает модель, которая её не видела.
-- Вторая проверка (`GroupKFold`): объявления одного жилого комплекса не попадают одновременно в обучение и тест. Качество почти не меняется.
+![Price per m² map](reports/map.png)
 
-**Где модель слабее.** На самой дорогой четверти квартир медианная ошибка 14% против 10–11% на остальных, средняя 12.8 млн ₸. Таких квартир мало, и их цену сильнее определяют вещи, которых нет в признаках.
+- **The river splits the city.** Left-bank districts (Yesil, Nura, Saraishyk) have a median of 686k ₸/m², right-bank ones 531k, about 30% less. Within 3 km of Bayterek the median is 694k ₸/m², more than 10 km away it's 515k.
+- **Newer is pricier.** Buildings from 2021–24 have a median of about 700k ₸/m², pre-2006 ones about 480k.
+- **Ceiling height** is the second strongest feature, most likely a proxy for building class.
+- **"View of the embankment"** in the description goes with a median of 700k vs 601k ₸/m².
 
-## Что видно в данных
+![SHAP importance](reports/importance.png)
 
-![Разведочный анализ](reports/eda.png)
+These are associations in the data, not proven causes.
 
-- Медиана за м²: Есильский район 720 тыс. ₸, Нура 695, Сарайшык 644, Алматы 549, Сарыарка 531, Байконур 516.
-- Дома 2021–2024 годов дороже домов, построенных до 2006 года: около 700 против 480 тыс. ₸ за м².
+## Listings far from the estimate
 
-![Важность признаков](reports/importance.png)
+8% of listings are 20%+ below the estimate and 12% are 20%+ above it. I read the descriptions of the largest gaps. Most of them have a reason the model can't see:
 
-- Сильнее всего модель опирается на год постройки, высоту потолков и район. Высота потолков, вероятно, отражает класс дома.
-- Первые и последние этажи в сырых данных дешевле (544 против 615 тыс. ₸ за м²), но при учёте остальных признаков этаж почти ничего не добавляет.
-- График важности построен по цене за м² на одной отложенной выборке. Общую цену квартиры прежде всего определяет площадь.
+| Gap | What the description says |
+|---|---|
+| −45% | Small one-room flat in a building due in 2027, bare-shell finish, in an outlying microdistrict |
+| −41% | Area in the listing is 144 m², the description says 163 m²: a data entry error |
+| −36% | "Corridor-type" apartment (shared hallway), needs renovation |
+| −34% | Two-level penthouse **under bank pledge** |
+| +55% | "Exclusive offer, view of the embankment" in a premium complex |
+| +70% | Freshly renovated, fully furnished flat in a new complex in a central district |
 
-## Ограничения
+So a big gap means "check this listing", not "good deal". Four listings with clearly non-standard deals (assignment of rights, corridor-type flats) are excluded from training.
 
-- Это цены из объявлений, а не цены сделок.
-- Срез за один период: цены со временем меняются, модель нужно переобучать.
-- Выборка по районам выровнена искусственно, поэтому общегородские средние по ней считать нельзя.
-- Модель не видит ремонт на фото, вид из окна, юридические проблемы и срок сдачи дома. Большое отклонение от оценки означает «проверить», а не «выгодная покупка».
-- Модель выбрана по той же кросс-валидации, по которой посчитаны метрики, отдельной финальной тестовой выборки нет.
+## Data
 
-## Что дальше
+- Listing pages for apartment sales on Krisha.kz, December 2026. The site blocks automated scraping, so the pages were saved by hand from a browser and parsed by `src/parse.py`.
+- 699 unique listings, 567 with an exact price and district. 2 duplicates (the same flat listed by different sellers) and 4 non-standard deals removed → **561 apartments**.
+- Addresses are geocoded with OpenStreetMap (`src/geocode.py`). For 68% of apartments the exact building was found; for the rest, the centre of the complex or district is used. Points more than 7 km from their district are treated as geocoder errors.
+- Sampling was balanced across the six districts, so city-wide averages from this data are biased.
+- The full data is not published. `sample/listings_sample.csv` has 100 rows without IDs, addresses or sellers.
 
-- Добавить расстояние до центра и крупных объектов по адресу.
-- Повторить сбор через несколько месяцев и проверить, насколько устаревает модель.
-- Разобрать вручную крупнейшие отклонения.
+## Method
 
-## Запуск
+- **Target:** log of price per m². Metrics are computed on the full apartment price.
+- **Features:** area, rooms, floor, building height, year built, ceiling height, first/last floor, district, building type, complex, condition, furniture, bathroom, coordinates, distance to Bayterek, and two flags from the description text ("view", "urgent").
+- **Protocol:** 20% of apartments are held out as a test set until the end. On the other 80%: hyperparameter search and model comparison with 5-fold cross-validation, plus grouped CV by complex. The test set is used once.
+- **Interval:** quantiles of out-of-fold log errors (split-conformal approach), checked for coverage on the test set.
+- **Explanations:** SHAP values, with one-hot columns summed back to the original features (`src/explain.py`).
+- **Tried and dropped:** mean price per m² of the 10 nearest neighbours (computed without leakage) and filling in missing complex names from the text. Neither improved cross-validation.
+
+**Where the model is weaker:** median error is 8% for the cheapest quarter of apartments and 15% for the third quarter. Mid-to-upper prices depend more on things the model can't see: renovation quality, view, the specific building.
+
+## Limitations
+
+- These are asking prices, not transaction prices.
+- One snapshot in time: prices change and the model needs retraining.
+- The model doesn't see photos, renovation quality, legal status or construction deadlines.
+- 561 apartments is a small dataset. The test set has 113, so test metrics carry noticeable uncertainty.
+
+## Next steps
+
+- Repeat the collection in a few months to measure how quickly the model goes stale.
+- Add distances to schools, parks and shopping centres from OpenStreetMap.
+- Extract more from description text (renovation, view, legal flags) with a small language model.
+
+## Run it
 
 ```bash
 pip install -r requirements.txt
-python src/parse.py          # data/*.html -> data/listings.csv
-python src/eda.py            # графики в reports/
-python src/train.py          # метрики и модель
-streamlit run app.py         # демо
+streamlit run app.py         # demo, works with the model in models/
+pytest -q                    # tests (pip install -r requirements-dev.txt)
 ```
 
-Нужны сохранённые HTML-страницы в `data/`: без них не соберётся таблица и не обучится модель для демо.
+Full rebuild needs the saved HTML pages in `data/`:
 
-Разбор с кодом и выводами: [analysis.ipynb](analysis.ipynb).
+```bash
+python src/parse.py          # data/*.html -> data/listings.csv
+python src/geocode.py        # addresses -> data/geocode.csv (OpenStreetMap, ~1 request/s)
+python src/eda.py            # charts in reports/
+python src/train.py          # tuning, metrics, SHAP, map, model
+python src/make_notebook.py  # analysis.ipynb from reports/
+```
+
+Walkthrough with code: [analysis.ipynb](analysis.ipynb).
