@@ -11,6 +11,7 @@ ROOT = Path(__file__).parent
 sys.path.insert(0, str(ROOT / "src"))
 from explain import grouped_shap  # noqa: E402
 from features import CENTER, NA, NAMES, add_basic  # noqa: E402
+from listing_text import parse_listing  # noqa: E402
 
 st.set_page_config(page_title="Цена квартиры в Астане", page_icon="🏢")
 
@@ -36,11 +37,38 @@ b = load_bundle()
 
 
 AUTO = "определить по адресу или ЖК"
+# поля формы: ключ -> (значение по умолчанию, мин, макс)
+NUMBERS = {"area": (60.0, 18.0, 250.0), "rooms": (2, 1, 6), "floor": (5, 1, 40),
+           "floors_total": (12, 1, 40), "year": (2020, 1960, 2028), "ceiling": (3.0, 2.2, 5.0),
+           "asking": (0.0, 0.0, 1000.0)}
+LABELS = {"area": "площадь", "rooms": "комнаты", "floor": "этаж", "floors_total": "этажность",
+          "year": "год", "ceiling": "потолки", "district": "район", "house_type": "тип дома",
+          "complex": "ЖК", "condition": "состояние", "furniture": "мебель", "bathroom": "санузел",
+          "asking": "цена", "address": "адрес", "view": "вид"}
+
+for key, (default, _, _) in NUMBERS.items():
+    st.session_state.setdefault(key, default)
+st.session_state.setdefault("extra_complex", [])
 
 
-def choose(label, key, first=NA, help=None):
+def options(key, first=NA):
     items = [x for x in b["options"][key] if x != NA]
-    return st.selectbox(label, [first] + items, help=help)
+    extra = st.session_state.extra_complex if key == "complex" else []
+    return [first] + [x for x in extra if x not in items] + items
+
+
+def fill_from_text():
+    """Колбэк кнопки: разобрать вставленный текст и заполнить форму до её отрисовки."""
+    found = parse_listing(st.session_state.paste)
+    for key, value in found.items():
+        if key in NUMBERS:
+            _, lo, hi = NUMBERS[key]
+            value = type(NUMBERS[key][0])(min(max(value, lo), hi))
+        if key == "complex" and value not in b["options"]["complex"]:
+            st.session_state.extra_complex = [value]
+        st.session_state[key] = value
+    st.session_state.found = found
+    st.session_state.auto = bool(found)
 
 
 def nearest_district(lat, lon, k=7):
@@ -55,28 +83,46 @@ st.title("Сколько должна стоить квартира в Аста�
 st.caption(f"Модель {b['name']}, {b['rows']} объявлений Krisha.kz, декабрь 2026. "
            "Это цены из объявлений, а не цены сделок.")
 
+with st.expander("📋 Оценить объявление: вставьте его текст", expanded=False):
+    st.write("Откройте объявление в браузере, нажмите **Ctrl+A**, затем **Ctrl+C** и вставьте сюда. "
+             "Поля заполнятся сами, и сразу появится оценка. Ссылку демо не открывает: "
+             "сайт объявлений защищён от автоматического скачивания.")
+    st.text_area("Текст объявления", key="paste", height=150, label_visibility="collapsed")
+    st.button("Заполнить и оценить", on_click=fill_from_text, type="primary")
+    if "found" in st.session_state:
+        found = st.session_state.found
+        if found:
+            st.caption("Нашёл: " + ", ".join(LABELS[k] for k in found if k in LABELS)
+                       + ". Остальное проверьте в форме.")
+        else:
+            st.warning("Не нашёл в тексте параметров квартиры. Скопируйте страницу объявления целиком.")
+
 with st.form("flat"):
-    address = st.text_input("Адрес (необязательно)", placeholder="например, Кенесары 54",
+    address = st.text_input("Адрес (необязательно)", key="address", placeholder="например, Кенесары 54",
                             help="Если адрес не найдётся, возьмём центр жилого комплекса или района.")
     left, right = st.columns(2)
     with left:
-        district = choose("Район", "district", first=AUTO)
-        area = st.number_input("Площадь, м²", 18.0, 250.0, 60.0, 1.0)
-        rooms = st.number_input("Комнат", 1, 6, 2)
-        floor = st.number_input("Этаж", 1, 40, 5)
-        floors_total = st.number_input("Этажей в доме", 1, 40, 12)
-        year = st.number_input("Год постройки", 1960, 2028, 2020)
+        district = st.selectbox("Район", options("district", AUTO), key="district")
+        area = st.number_input("Площадь, м²", *NUMBERS["area"][1:], step=1.0, key="area")
+        rooms = st.number_input("Комнат", *NUMBERS["rooms"][1:], key="rooms")
+        floor = st.number_input("Этаж", *NUMBERS["floor"][1:], key="floor")
+        floors_total = st.number_input("Этажей в доме", *NUMBERS["floors_total"][1:], key="floors_total")
+        year = st.number_input("Год постройки", *NUMBERS["year"][1:], key="year")
     with right:
-        complex_name = choose("Жилой комплекс", "complex")
-        ceiling = st.number_input("Высота потолков, м", 2.2, 5.0, 3.0, 0.1)
-        house_type = choose("Тип дома", "house_type")
-        condition = choose("Состояние", "condition")
-        furniture = choose("Мебель", "furniture")
-        bathroom = choose("Санузел", "bathroom")
-    view = st.checkbox("Вид на набережную или панорамный вид")
-    asking = st.number_input("Цена в объявлении, млн ₸ (необязательно)", 0.0, 1000.0, 0.0, 0.5)
+        complex_name = st.selectbox("Жилой комплекс", options("complex"), key="complex", accept_new_options=True,
+                                    help="Нет в списке? Впишите название: оценка всё равно опирается "
+                                         "в основном на адрес и параметры квартиры.")
+        ceiling = st.number_input("Высота потолков, м", *NUMBERS["ceiling"][1:], step=0.1, key="ceiling")
+        house_type = st.selectbox("Тип дома", options("house_type"), key="house_type")
+        condition = st.selectbox("Состояние", options("condition"), key="condition")
+        furniture = st.selectbox("Мебель", options("furniture"), key="furniture")
+        bathroom = st.selectbox("Санузел", options("bathroom"), key="bathroom")
+    view = st.checkbox("Вид на набережную или панорамный вид", key="view")
+    asking = st.number_input("Цена в объявлении, млн ₸ (необязательно)", *NUMBERS["asking"][1:], step=0.5,
+                             key="asking")
     submitted = st.form_submit_button("Оценить", type="primary")
 
+submitted = submitted or st.session_state.pop("auto", False)
 if submitted:
     if floor > floors_total:
         st.error("Этаж не может быть выше, чем этажей в доме.")
@@ -88,6 +134,8 @@ if submitted:
         source = "по адресу" if point else ""
         if not point:
             st.info("Адрес не нашёлся в OpenStreetMap, беру точку по жилому комплексу или району.")
+    if complex_name != NA and complex_name not in b["options"]["complex"]:
+        st.info(f"ЖК «{complex_name}» нет в обучающих данных. Модель оценит квартиру по адресу и параметрам.")
     if not point and complex_name in b["complex_geo"]:
         g = b["complex_geo"][complex_name]
         point, source = (g["lat"], g["lon"]), f"центр ЖК {complex_name}"

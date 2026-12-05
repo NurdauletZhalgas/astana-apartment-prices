@@ -6,6 +6,8 @@ A model that estimates the "fair" asking price of an apartment in Astana, Kazakh
 
 ![Demo](reports/demo.jpg)
 
+Paste the text of any listing (Ctrl+A, Ctrl+C on its page) and the form fills itself in: 13 of 14 fields are extracted correctly on 261 real listings (`src/listing_text.py`). The demo does not download pages by link because the listings site blocks automated access.
+
 ## Results
 
 Tested once on 113 apartments the model never saw during training or tuning:

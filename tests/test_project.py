@@ -66,3 +66,42 @@ def test_model_is_sane():
     assert (per_m2 * X.area).is_monotonic_increasing  # больше площадь — дороже квартира
     lo, hi = b["interval80"]
     assert lo < 1 < hi
+
+
+def test_parse_listing_page_text():
+    from listing_text import parse_listing
+    page = """Продажа 3-комнатной квартиры
+    48 500 000 〒
+    Город
+    Астана, Есильский р-н
+    Тип дома
+    монолитный дом
+    Жилой комплекс
+    Балауса
+    Год постройки
+    2016
+    Этаж
+    7 из 12
+    Площадь, м²
+    86.5 м²
+    Состояние квартиры
+    свежий ремонт
+    Санузел
+    раздельный
+    Потолки
+    3 м
+    Квартира меблирована
+    полностью
+    Цена за м²  560 694 〒"""
+    got = parse_listing(page)
+    assert got["rooms"] == 3 and got["area"] == 86.5
+    assert (got["floor"], got["floors_total"], got["year"]) == (7, 12, 2016)
+    assert got["district"] == "Есильский" and got["house_type"] == "монолитный"
+    assert got["complex"] == "Балауса" and got["condition"] == "свежий ремонт"
+    assert got["bathroom"] == "раздельный" and got["ceiling"] == 3
+    assert got["asking"] == 48.5  # а не цена за м²
+
+
+def test_parse_listing_empty():
+    from listing_text import parse_listing
+    assert parse_listing("какой-то посторонний текст") == {}

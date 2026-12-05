@@ -42,7 +42,7 @@ def parse_card(card):
         "year": grab(r"(\d{4}) г\.п\.", preview),
         "condition": grab(r"состояние: ([^,]+)", preview),
         "ceiling": grab(r"потолки ([\d.]+)\s?м", preview),
-        "bathroom": grab(r"санузел ([^,]+)", preview),
+        "bathroom": grab(r"санузел (совмещенный|раздельный|2 с/у и более)", preview),
         "furniture": grab(r"(меблирована полностью|меблирована частично|без мебели)", preview),
         "seller": clean(card.select_one(".a-card__owner")),
         "date": clean(stats[1]) if len(stats) > 1 else "",
