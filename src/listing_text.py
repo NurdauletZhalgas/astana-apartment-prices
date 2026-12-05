@@ -40,9 +40,11 @@ def parse_listing(raw):
     # год: «Год постройки» важнее «г.п.»; срок сдачи — только если года постройки нет вовсе
     if year := _find(r"год постройки" + SEP + r"(\d{4})", t) or _find(r"(\d{4})\s*г\.\s*п\.", t):
         out["year"] = int(year)
-    elif year := _find(r"(?:срок сдачи|сдача|сдан\w*)\D{0,20}(\d{4})", t):
+    elif year := _find(r"(?:срок сдачи|сдан\w* в эксплуатацию(?: в)?)" + SEP + r"(?:\d\s*кв\w*\.?\s*)?(\d{4})", t):
         out["year"] = int(year)
         out["year_from_delivery"] = True
+    if not 1950 <= out.get("year", 2000) <= 2030:  # «2027» из телефона или цены — не год
+        out.pop("year"), out.pop("year_from_delivery", None)
     if ceiling := _find(r"потолк\w*" + SEP + r"(\d+(?:[.,]\d+)?)\s*м", t):
         value = _num(ceiling)
         out["ceiling"] = value / 100 if value > 10 else value  # «270 см» или «2.7 м»

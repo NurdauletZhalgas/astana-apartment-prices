@@ -113,5 +113,6 @@ def test_parse_listing_area_not_kitchen_and_year_priority():
     from listing_text import parse_listing
     p = parse_listing(text)
     assert p["area"] == 27 and p["year"] == 2019 and "year_from_delivery" not in p
-    p = parse_listing("Площадь кухни 9 м²\nОбщая площадь 40, 6 м²\nсдан в 2021 году")
+    p = parse_listing("Площадь кухни 9 м²\nОбщая площадь 40, 6 м²\nСрок сдачи: 4 кв. 2021")
     assert p["area"] == 40.6 and p["year"] == 2021 and p["year_from_delivery"]
+    assert "year" not in parse_listing("Квартира сдана в аренду до 2027 года, тел 8 701 2027")

@@ -98,7 +98,9 @@ with st.expander("📋 Оценить объявление: вставьте е�
         if found:
             shown = [f"{LABELS[k]} {'да' if v is True else v}" for k, v in found.items() if k in LABELS]
             st.caption("Нашёл: " + "; ".join(shown) + ". Проверьте цифры, остальное заполните в форме.")
-            if st.session_state.get("year_note"):
+            if "year" not in found:
+                st.warning("Года постройки в тексте нет. Впишите его в форме сам: год заметно влияет на оценку.")
+            elif st.session_state.get("year_note"):
                 st.caption("Года постройки в тексте нет, взял срок сдачи дома. Поправьте, если знаете точный год.")
         else:
             st.warning("Не нашёл в тексте параметров квартиры. Скопируйте страницу объявления целиком.")
