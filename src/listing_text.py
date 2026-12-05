@@ -22,18 +22,27 @@ def _find(pattern, text, flags=re.I):
 def parse_listing(raw):
     """Возвращает словарь только с теми полями, которые удалось найти."""
     t = raw.replace("\xa0", " ").replace("\u202f", " ")
+    t = re.sub(r"(\d), (\d{1,2})\s*(\u043c\u00b2|\u043c2|\u043a\u0432)", r"\1.\2 \3", t, flags=re.I)  # \u00ab95, 2 \u043c\u00b2\u00bb \u2192 \u00ab95.2 \u043c\u00b2\u00bb
     low = t.lower()
     out = {}
 
     if m := re.search(r"(\d)\s*-?\s*комн", t, re.I):
         out["rooms"] = int(m.group(1))
-    area = _find(r"площадь[^\d\n]{0,20}(\d+(?:[.,]\d+)?)\s*м", t) or _find(r"(\d+(?:[.,]\d+)?)\s*м²", t)
+    # общая площадь: заголовок «квартира, 27 м²» → «Общая площадь / Площадь, м² 27» → первое «N м²»
+    # не у кухни и не жилая (раньше бралась «площадь кухни 9 м²»)
+    area = (_find(r"квартир\w*\s*[,·|]?\s*(\d+(?:[.,]\d+)?)\s*м", t)
+            or _find(r"(?<!кухни )(?<!жилая )(?:общая |жалпы )?(?:площадь|ауданы)(?!\s*кухн)(?:,\s*м²)?" + SEP + r"(\d+(?:[.,]\d+)?)", t)
+            or _find(r"(?<!кухни )(?<!кухня )(\d+(?:[.,]\d+)?)\s*м²", t))
     if area:
         out["area"] = _num(area)
     if m := re.search(r"этаж" + SEP + r"(\d+)\s*из\s*(\d+)", t, re.I) or re.search(r"(\d+)\s*/\s*(\d+)\s*этаж", t, re.I):
         out["floor"], out["floors_total"] = int(m.group(1)), int(m.group(2))
+    # год: «Год постройки» важнее «г.п.»; срок сдачи — только если года постройки нет вовсе
     if year := _find(r"год постройки" + SEP + r"(\d{4})", t) or _find(r"(\d{4})\s*г\.\s*п\.", t):
         out["year"] = int(year)
+    elif year := _find(r"(?:срок сдачи|сдача|сдан\w*)\D{0,20}(\d{4})", t):
+        out["year"] = int(year)
+        out["year_from_delivery"] = True
     if ceiling := _find(r"потолк\w*" + SEP + r"(\d+(?:[.,]\d+)?)\s*м", t):
         value = _num(ceiling)
         out["ceiling"] = value / 100 if value > 10 else value  # «270 см» или «2.7 м»

@@ -105,3 +105,13 @@ def test_parse_listing_page_text():
 def test_parse_listing_empty():
     from listing_text import parse_listing
     assert parse_listing("какой-то посторонний текст") == {}
+
+
+def test_parse_listing_area_not_kitchen_and_year_priority():
+    text = ("1-комнатная квартира, 27 м², 5/9 этаж, Кенесары 54\nПлощадь кухни 9 м²\n"
+            "Срок сдачи 2018\nГод постройки 2019\nКвартира 95, 2 м² в описании")
+    from listing_text import parse_listing
+    p = parse_listing(text)
+    assert p["area"] == 27 and p["year"] == 2019 and "year_from_delivery" not in p
+    p = parse_listing("Площадь кухни 9 м²\nОбщая площадь 40, 6 м²\nсдан в 2021 году")
+    assert p["area"] == 40.6 and p["year"] == 2021 and p["year_from_delivery"]

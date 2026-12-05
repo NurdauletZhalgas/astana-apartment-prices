@@ -60,10 +60,14 @@ def options(key, first=NA):
 def fill_from_text():
     """Колбэк кнопки: разобрать вставленный текст и заполнить форму до её отрисовки."""
     found = parse_listing(st.session_state.paste)
-    for key, value in found.items():
+    st.session_state.year_note = found.pop("year_from_delivery", False)
+    for key, value in list(found.items()):
         if key in NUMBERS:
             _, lo, hi = NUMBERS[key]
-            value = type(NUMBERS[key][0])(min(max(value, lo), hi))
+            if not lo <= value <= hi:  # не подставляем молча границу: пусть пользователь впишет сам
+                del found[key]
+                continue
+            value = type(NUMBERS[key][0])(value)
         if key == "complex" and value not in b["options"]["complex"]:
             st.session_state.extra_complex = [value]
         st.session_state[key] = value
@@ -92,8 +96,10 @@ with st.expander("📋 Оценить объявление: вставьте е�
     if "found" in st.session_state:
         found = st.session_state.found
         if found:
-            st.caption("Нашёл: " + ", ".join(LABELS[k] for k in found if k in LABELS)
-                       + ". Остальное проверьте в форме.")
+            shown = [f"{LABELS[k]} {'да' if v is True else v}" for k, v in found.items() if k in LABELS]
+            st.caption("Нашёл: " + "; ".join(shown) + ". Проверьте цифры, остальное заполните в форме.")
+            if st.session_state.get("year_note"):
+                st.caption("Года постройки в тексте нет, взял срок сдачи дома. Поправьте, если знаете точный год.")
         else:
             st.warning("Не нашёл в тексте параметров квартиры. Скопируйте страницу объявления целиком.")
 
